@@ -144,8 +144,16 @@
     if (om.length && S.showOm) h += small("Weggelassen: " + om.map(function (o) { return (o.k === "tt" ? "Team " + o.tp + " " : KIND[o.k] + " ") + selDe(o.sel) + " (" + o.why.join(", ") + ")"; }).join(" · "));
     return card(h);
   }
+  function bkTxt(e) {
+    var bk = e.bk || {};
+    function f(x) { return x === null || x === undefined ? "–" : D(x, 2); }
+    function one(a) { return D(a[0], 1) + " (Ü " + f(a[1]) + " / U " + f(a[2]) + ")"; }
+    function part(k, lbl) { var r = bk[k]; if (!r || !r.length) return ""; return lbl + " " + one(r[0]) + (r.length > 1 ? " · weitere: " + r.slice(1).map(one).join(", ") : ""); }
+    var t = [part("ft", "Gesamt"), part("ht", "HZ")].filter(Boolean);
+    return "Buchmacher: " + (t.length ? t.join(" · ") : "keine Linie im Feed");
+  }
   function noTipCard(e, why) {
-    var h = evHead(e) + small("Kein Tipp: " + why.map(selDe).join(" · "));
+    var h = evHead(e) + (e.od === 0 ? "" : small(bkTxt(e), "bk")) + small("Kein Tipp: " + why.map(selDe).join(" · "));
     h += e.f && e.f.length ? '<details class="mini"><summary>Torreihen</summary>' + seq("FT", e.f, null, null, false) + seq("HZ", e.hz, null, null, false) + "</details>" : small("Noch keine Duelle dieser Paarung in den Daten.");
     return card(h, "mute");
   }
