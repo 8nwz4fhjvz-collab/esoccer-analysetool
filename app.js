@@ -10,12 +10,57 @@
   var SNAP_WARN_MIN = 20, LEAGUE_WARN_MIN = 120, RELOAD_MS = 120000;
   var DEF = { area: "heute", lg: "alle", ou: "alle", onlyGreen: false, showOm: false, showSel: false, showNo: false,
     rLg: "valhalla", rMk: "ht:1", rSide: "over", rSort: "base", rMinN: "15", rQ: "", rToday: false, rN: "40",
-    qLg: "valhalla", qA: "", qB: "", qS: "", bG: "Liga", openTage: false, showNoq: false, openStatus: false, openFilter: false, openLast: false };
+    qLg: "valhalla", qA: "", qB: "", qS: "", bG: "Liga", openTage: false, showNoq: false, openStatus: false, openFilter: false, openLast: false, tw: "next", openRules: false };
   var S = {};
   try { S = JSON.parse(localStorage.getItem("esoccer-ui") || "{}") || {}; } catch (e) { S = {}; }
   Object.keys(DEF).forEach(function (k) { if (!(k in S) || typeof S[k] !== typeof DEF[k]) S[k] = DEF[k]; });
   if (AREAS.indexOf(S.area) < 0) S.area = "heute";
   function save() { try { localStorage.setItem("esoccer-ui", JSON.stringify(S)); } catch (e) { /* privat-Modus */ } }
+  if (["live", "soon", "next", "h4"].indexOf(S.tw) < 0) S.tw = "next";
+
+  /* ---------- Regeln (einstellbar, auf dem Gerät gespeichert; Standard = Chat-Regeln) ---------- */
+  var ESE = window.ESE, RDEF = ESE.E_DEFAULTS, RULES = {}, RKEY = "esoccer-rules", CACHE = {}, PIDX = null;
+  (function () { var r = {}; try { r = JSON.parse(localStorage.getItem(RKEY) || "{}") || {}; } catch (e) { r = {}; }
+    Object.keys(RDEF).forEach(function (k) { var v = r[k]; RULES[k] = typeof v === typeof RDEF[k] && (typeof v !== "number" || isFinite(v)) ? v : RDEF[k]; }); })();
+  function saveRules() { CACHE = {}; try { localStorage.setItem(RKEY, JSON.stringify(RULES)); } catch (e) { /* privat-Modus */ } }
+  function rulesChanged() { return Object.keys(RDEF).some(function (k) { return RULES[k] !== RDEF[k]; }); }
+  /* Regler: key, Beschriftung, min, max, Schritt, Faktor (Wert = Regler × Faktor), Format */
+  var RSL = [
+    ["minBP", "Basis mindestens", 40, 90, 1, 1, "pc"], ["minRP", "Letzte 8 mindestens", 0, 8, 1, 12.5, "k8"], ["minOdds", "Quote mindestens", 1, 2.5, 0.05, 1, "od"],
+    ["minRN", "Letzte Duelle: mindestens n", 0, 8, 1, 1, "n"], ["minBN", "Basis: mindestens n (0 = aus)", 0, 40, 1, 1, "n"], ["min24", "24-h-Quote mindestens (0 = aus)", 0, 100, 5, 1, "pc"],
+    ["teamBP", "Team-Tipp: Basis mindestens", 50, 100, 1, 1, "pc"], ["teamRP", "Team-Tipp: letzte 8 mindestens", 0, 8, 1, 12.5, "k8"],
+    ["gN", "Grün: Basis-n mindestens", 5, 40, 1, 1, "n"], ["gRP", "Grün: letzte 8 mindestens", 0, 8, 1, 12.5, "k8"], ["gBP", "Grün: Basis mindestens (0 = aus)", 0, 90, 1, 1, "pc"]];
+  var RTG = [["mFT", "Gesamt (FT)"], ["mHT", "Halbzeit (HZ)"], ["teamOn", "Team-Tipps"], ["sOver", "Über"], ["sUnder", "Unter"], ["counter", "Gegentrend-Warnung (rot)"]];
+  function rFmt(f, v) { return f === "pc" ? D(v, 0) + " %" : f === "k8" ? D(v, 0) + " von 8 (" + D(v * 12.5, 1) + " %)" : f === "od" ? D(v, 2) : String(v); }
+  function rulesPanel() {
+    var ch = rulesChanged();
+    var h = '<details data-det="openRules"' + (S.openRules ? " open" : "") + "><summary>Regeln" + (ch ? " (angepasst)" : "") + '</summary><div class="rules">' +
+      small("Standard = Chat-Regeln. Änderungen gelten sofort für alle Karten und bleiben auf diesem Gerät gespeichert.") + '<div class="tgl">' +
+      RTG.map(function (t) { return '<span class="tog ' + (RULES[t[0]] ? "on" : "") + '" role="switch" aria-checked="' + (RULES[t[0]] ? "true" : "false") + '" tabindex="0" data-rtog="' + t[0] + '"><i></i>' + esc(t[1]) + "</span>"; }).join("") + "</div>";
+    RSL.forEach(function (r) { var v = RULES[r[0]] / r[5];
+      h += '<div class="rng"><div class="rl"><span>' + esc(r[1]) + '</span><b data-rv="' + r[0] + '">' + esc(rFmt(r[6], v)) + '</b></div><input type="range" data-rng="' + r[0] + '" min="' + r[2] + '" max="' + r[3] + '" step="' + r[4] + '" value="' + v + '" aria-label="' + esc(r[1]) + '"></div>'; });
+    return h + '<button type="button" class="btn rst" data-act="rreset"' + (ch ? "" : " disabled") + ">Zurücksetzen auf Standard</button></div></details>";
+  }
+  /* ---------- Zeit: laufende Spiele ---------- */
+  var TW_LBL = { live: "Live", soon: "Jetzt gleich", next: "Demnächst", h4: "Nächste 4 Std." };
+  function isLive(e) { var n = Date.now(); return e.t <= n && n < e.e; }
+  function pairRow(e) {
+    if (!PIDX) { PIDX = {}; SRCS.forEach(function (s) { ((DATA.pairs || {})[s] || []).forEach(function (p) { PIDX[s + "|" + p[0].toLowerCase() + "|" + p[1].toLowerCase()] = p; PIDX[s + "|" + p[1].toLowerCase() + "|" + p[0].toLowerCase()] = p; }); }); }
+    return PIDX[e.src + "|" + e.h.toLowerCase() + "|" + e.a.toLowerCase()] || null;
+  }
+  /* Tipps/Weitere Linien/Gründe eines Spiels mit den eingestellten Regeln (zwischengespeichert) */
+  function calc(e) {
+    var c = CACHE[e.id];
+    if (!c) {
+      var ev = e;
+      if (e.od === 0 && !(e.cd && e.cd.length) && e.t <= Date.now()) { /* läuft, kein Wettfeed mehr: Statistik-Empfehlung ohne Quote */
+        var p = pairRow(e), cd = p ? ESE.statCd(e, p[5][0], DATA.ftl, DATA.htl) : [];
+        ev = Object.assign({}, e, { cd: cd, od: 1, nr: cd.length });
+      }
+      c = CACHE[e.id] = ESE.computeEvent(ev, RULES);
+    }
+    return c;
+  }
 
   /* ---------- Hilfen ---------- */
   function esc(s) { return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -124,7 +169,7 @@
     var ampLbl = c.amp === "g" ? "stark" : c.amp === "y" ? "wackelig" : "auslassen";
     var vv = (c.vals || []).filter(function (x) { return x >= 0; }).slice(-3);
     var trend = c.bm !== null && c.bm !== undefined && vv.length >= 3 ? "Trend: letzte 3 Ø " + D((vv[0] + vv[1] + vv[2]) / 3, 1) + " vs. Basis Ø " + D(c.bm, 1) : "";
-    var h = '<div class="tip"><div class="tipH"><span class="tipN">' + esc(name) + "</span>" + pill(c.amp, ampLbl) + '<span class="cap">@' + esc(D(c.o, 2)) + " (Kontrolle)</span></div>";
+    var h = '<div class="tip"><div class="tipH"><span class="tipN">' + esc(name) + "</span>" + pill(c.amp, ampLbl) + '<span class="cap">' + esc(c.o === null ? "keine Quote" : "@" + D(c.o, 2) + " (Kontrolle)") + "</span></div>";
     h += small(statsLine(c) + (trend ? " · " + trend : ""));
     if (c.k === "tt") h += seq(c.tp, c.vals, c.l, c.s, true) + '<details class="mini"><summary>FT/HZ-Reihen</summary>' + seq("FT", e.f, null, null, false) + seq("HZ", e.hz, null, null, false) + "</details>";
     else h += (isHt ? seq("HZ", e.hz, c.l, c.s, true) : seq("FT", e.f, c.l, c.s, true)) + '<details class="mini"><summary>' + (isHt ? "FT-Reihe" : "HZ-Reihe") + "</summary>" + (isHt ? seq("FT", e.f, null, null, false) : seq("HZ", e.hz, null, null, false)) + "</details>";
@@ -135,12 +180,16 @@
   }
   function omFit(o) { return S.ou === "alle" || o.sel.indexOf(S.ou === "over" ? "Over" : "Under") === 0; }
   function evHead(e, withLeague) {
-    var mins = Math.round((e.t - Date.now()) / 60000);
-    return '<div class="meta">' + esc(hm(e.st) + " · in " + mins + " Min." + (withLeague ? " · " + SRC_NAME[e.src] : "") + " · " + e.comp + " · n=" + e.n) + '</div><div class="title">' + esc(e.h + " – " + e.a) + "</div>";
+    var now = Date.now(), live = e.t <= now, lv = e.lv ? (e.lv.s && e.lv.s.length >= 2 ? " · Stand " + e.lv.s[0] + ":" + e.lv.s[1] : "") + (e.lv.m ? " · " + e.lv.m : "") : "";
+    var when = live ? "seit " + Math.max(0, Math.round((now - e.t) / 60000)) + " Min." + lv : "in " + Math.round((e.t - now) / 60000) + " Min.";
+    return '<div class="meta">' + (live ? pill("live", "LIVE") + " " : "") + esc(hm(e.st) + " · " + when + (withLeague ? " · " + SRC_NAME[e.src] : "") + " · " + e.comp + " · n=" + e.n) + '</div><div class="title">' + esc(e.h + " – " + e.a) + "</div>";
   }
-  function evCard(e, tips) {
-    var h = evHead(e) + tips.map(function (c) { return tipBlock(e, c); }).join("");
-    var om = (e.om || []).filter(omFit);
+  function liveNote(e) {
+    return small("Läuft schon: Tipp wie vor dem Spiel berechnet – die Quoten können sich inzwischen geändert haben." + (e.od === 0 ? " Kein Quoten-Feed mehr: Linien nur aus der Statistik, bitte Quote selbst prüfen." : ""), "y") + (e.od === 0 ? "" : small(bkTxt(e), "bk"));
+  }
+  function evCard(e, tips, o) {
+    var h = evHead(e) + (e.t <= Date.now() ? liveNote(e) : "") + tips.map(function (c) { return tipBlock(e, c); }).join("");
+    var om = (o.om || []).filter(omFit);
     if (om.length && S.showOm) h += small("Weggelassen: " + om.map(function (o) { return (o.k === "tt" ? "Team " + o.tp + " " : KIND[o.k] + " ") + selDe(o.sel) + " (" + o.why.join(", ") + ")"; }).join(" · "));
     return card(h);
   }
@@ -153,17 +202,18 @@
     return "Buchmacher: " + (t.length ? t.join(" · ") : "keine Linie im Feed");
   }
   function noTipCard(e, why) {
-    var h = evHead(e) + (e.od === 0 ? "" : small(bkTxt(e), "bk")) + small("Kein Tipp: " + why.map(selDe).join(" · "));
+    var h = evHead(e) + (e.od === 0 ? "" : small(bkTxt(e), "bk")) + (e.t <= Date.now() ? small("Läuft schon – Quoten können sich inzwischen geändert haben.", "y") : "") + small("Kein Tipp: " + why.map(selDe).join(" · "));
     h += e.f && e.f.length ? '<details class="mini"><summary>Torreihen</summary>' + seq("FT", e.f, null, null, false) + seq("HZ", e.hz, null, null, false) + "</details>" : small("Noch keine Duelle dieser Paarung in den Daten.");
     return card(h, "mute");
   }
   function heute() {
-    var lim = Date.now() + DATA.buf * 60000;
-    var vis = DATA.events.filter(function (e) { return e.t >= lim && (S.lg === "alle" || e.src === S.lg); });
+    var now = Date.now(), twl = TW_LBL[S.tw];
+    var nLive = DATA.events.filter(isLive).length;
+    var vis = DATA.events.filter(function (e) { return now < e.e && ESE.timeFits(S.tw, e.t, e.e, now) && (S.lg === "alle" || e.src === S.lg); });
     function ouFit(s) { return S.ou === "alle" || s === S.ou; }
     function tipFit(c) { return ouFit(c.s) && (!S.onlyGreen || c.amp === "g"); }
-    var rows = vis.map(function (e) { return { e: e, tips: e.tips.filter(tipFit) }; });
-    var withTips = rows.filter(function (x) { return x.tips.length > 0 || (S.showOm && (x.e.om || []).some(omFit)); });
+    var rows = vis.map(function (e) { var o = calc(e); return { e: e, o: o, tips: o.tips.filter(tipFit) }; });
+    var withTips = rows.filter(function (x) { return x.tips.length > 0 || (S.showOm && (x.o.om || []).some(omFit)); });
     var noTips = rows.filter(function (x) { return withTips.indexOf(x) < 0; });
     var all = [].concat.apply([], withTips.map(function (x) { return x.tips; }));
     var nG = all.filter(function (c) { return c.amp === "g"; }).length, nY = all.filter(function (c) { return c.amp === "y"; }).length, nR = all.filter(function (c) { return c.amp === "r"; }).length;
@@ -171,32 +221,36 @@
     var b = DATA.bil, lr = b && b.lastRound ? b.lastRound : null;
     var weak = b ? b.l10[1] > 0 && b.l10[0] / b.l10[1] < 0.5 : false, lrWeak = lr ? lr[2] > 0 && lr[1] / lr[2] < 0.5 : false;
     var nFilt = (S.onlyGreen ? 1 : 0) + (S.showNo ? 1 : 0) + (S.showOm ? 1 : 0) + (S.showSel ? 1 : 0);
-    var h = '<section class="sec tight">' + seg("lg", [["alle", "Alle"], ["esportsbattle", "esportsbattle"], ["valkyrie", "Valkyrie"], ["valhalla", "Valhalla"]], S.lg) +
+    var nTipGames = rows.filter(function (x) { return x.tips.length > 0; }).length, nTipLive = rows.filter(function (x) { return x.tips.length > 0 && isLive(x.e); }).length;
+    var h = '<section class="sec tight">' + seg("tw", [["live", "Live" + (nLive ? " " + nLive : "")], ["soon", "Jetzt gleich"], ["next", "Demnächst"], ["h4", "Nächste 4 Std."]], S.tw) +
+      seg("lg", [["alle", "Alle"], ["esportsbattle", "esportsbattle"], ["valkyrie", "Valkyrie"], ["valhalla", "Valhalla"]], S.lg) +
       seg("ou", [["alle", "Über + Unter"], ["over", "Nur Über"], ["under", "Nur Unter"]], S.ou) +
       '<details data-det="openFilter"' + (S.openFilter ? " open" : "") + "><summary>Filter" + (nFilt ? " (" + nFilt + " aktiv)" : "") + '</summary><div class="tgl">' +
-      tog("onlyGreen", "Nur starke Tipps (grün)") + tog("showNo", "Spiele ohne Tipp zeigen") + tog("showOm", "Weggelassene Linien mit Grund") + tog("showSel", "Meine Auswahl anzeigen") + "</div></details></section>";
-    h += '<div class="ovl">' + esc(all.length + " " + (all.length === 1 ? sideWort : sideWort + "s") + " · " + vis.filter(function (e) { return e.tips.some(tipFit); }).length + " Spiele") + pill("g", String(nG)) + pill("y", String(nY)) + pill("r", String(nR)) + "</div>";
+      tog("onlyGreen", "Nur starke Tipps (grün)") + tog("showNo", "Spiele ohne Tipp zeigen") + tog("showOm", "Weggelassene Linien mit Grund") + tog("showSel", "Meine Auswahl anzeigen") + "</div></details>" + rulesPanel() + "</section>";
+    h += '<div class="ovl">' + esc(all.length + " " + (all.length === 1 ? sideWort : sideWort + "s") + " · " + nTipGames + " Spiele" + (nTipLive ? " (" + nTipLive + " live)" : "")) + pill("g", String(nG)) + pill("y", String(nY)) + pill("r", String(nR)) + "</div>";
+    if (rulesChanged()) h += '<div class="stWarn warn">' + esc("Eigene Regeln aktiv – die Tipps weichen von den Chat-Regeln ab (zurücksetzen unter „Regeln“).") + "</div>";
     if (weak || lrWeak) h += '<div class="stWarn warn">' + esc("Die letzten Runden liefen schwach – Vorsicht oder Pause.") + "</div>";
-    if (!withTips.length) h += small("Gerade kein kommendes Spiel mit einem " + sideWort + ", der die Regeln erfüllt" + (S.onlyGreen ? " (nur grün)" : "") + ".");
+    if (!withTips.length) h += small(S.tw === "live" && !nLive ? "Gerade läuft laut Spielplan kein Spiel." : "Gerade kein Spiel im Zeitfenster „" + twl + "“ mit einem " + sideWort + ", der die Regeln erfüllt" + (S.onlyGreen ? " (nur grün)" : "") + ".");
     else if (nG === 0) h += small("Kein Tipp ist richtig stark – die Runde kannst du auch auslassen.");
     SRCS.filter(function (s) { return S.lg === "alle" || S.lg === s; }).forEach(function (s) {
       var list = withTips.filter(function (x) { return x.e.src === s; });
-      if (list.length) h += '<section class="sec tight"><h2>' + esc(SRC_NAME[s] + " (" + list.length + ")") + '</h2><div class="cards">' + list.map(function (x) { return evCard(x.e, x.tips); }).join("") + "</div></section>";
+      if (list.length) h += '<section class="sec tight"><h2>' + esc(SRC_NAME[s] + " (" + list.length + ")") + '</h2><div class="cards">' + list.map(function (x) { return evCard(x.e, x.tips, x.o); }).join("") + "</div></section>";
     });
     if (S.showNo) {
       if (noTips.length) h += sec("Ohne passenden " + sideWort + " (" + noTips.length + ")", "", '<div class="cards">' + noTips.map(function (x) {
-        var e = x.e, why = e.tips.length ? ["Tipps passen nicht zum Filter (" + [S.onlyGreen ? "nur grün" : "", S.ou !== "alle" ? (S.ou === "over" ? "nur Über" : "nur Unter") : ""].filter(Boolean).join(", ") + ")"] : e.why && e.why.length ? e.why : e.od === 0 ? ["Noch keine Quoten im Feed"] : ["Keine Linie erfüllt die Regeln"];
+        var e = x.e, why = x.o.tips.length ? ["Tipps passen nicht zum Filter (" + [S.onlyGreen ? "nur grün" : "", S.ou !== "alle" ? (S.ou === "over" ? "nur Über" : "nur Unter") : ""].filter(Boolean).join(", ") + ")"] : x.o.no.length ? x.o.no : e.od === 0 ? ["Noch keine Quoten im Feed"] : ["Keine Linie erfüllt die Regeln"];
         return noTipCard(e, why); }).join("") + "</div>");
-      var noq = (DATA.noq || []).filter(function (r) { return r.t >= lim && (S.lg === "alle" || r.src === S.lg); });
+      var noq = (DATA.noq || []).filter(function (r) { return r.t > now && ESE.timeFits(S.tw, r.t, r.t, now) && (S.lg === "alle" || r.src === S.lg); });
       if (noq.length) h += sec("Laut Spielplan, noch ohne Quoten (" + noq.length + ")", "", '<div class="cards">' + noq.map(function (r) {
-        var head = '<div class="meta">' + esc(hm(r.st) + " · in " + Math.round((r.t - Date.now()) / 60000) + " Min. · " + SRC_NAME[r.src] + " · " + r.comp + " · n=" + r.n + (r.mf !== null ? " · Ø FT " + D(r.mf, 1) : "") + (r.mh !== null ? " · Ø HZ " + D(r.mh, 1) : "")) + '</div><div class="title">' + esc(r.h + " – " + r.a) + "</div>";
+        var head = '<div class="meta">' + esc(hm(r.st) + " · in " + Math.round((r.t - now) / 60000) + " Min. · " + SRC_NAME[r.src] + " · " + r.comp + " · n=" + r.n + (r.mf !== null ? " · Ø FT " + D(r.mf, 1) : "") + (r.mh !== null ? " · Ø HZ " + D(r.mh, 1) : "")) + '</div><div class="title">' + esc(r.h + " – " + r.a) + "</div>";
         return card(head + (r.f.length ? '<details class="mini"><summary>Torreihen</summary>' + seq("FT", r.f, null, null, false) + seq("HZ", r.hz, null, null, false) + "</details>" : small("Noch keine Duelle dieser Paarung in den Daten.")), "mute");
       }).join("") + "</div>");
     }
     if (S.showSel) {
-      var selAll = DATA.sel.map(function (s) { var e = DATA.events.filter(function (x) { return x.id === s[0]; })[0]; var c = e ? e.tips.filter(function (t) { return t.k === s[1] && t.sel === s[2] && t.tp === s[3]; })[0] : null; return e && c && e.t >= lim ? { e: e, c: c } : null; }).filter(Boolean);
+      var pool = DATA.events.filter(function (e) { return now < e.e && ESE.timeFits(S.tw, e.t, e.e, now); }).map(function (e) { return { id: e.id, tips: calc(e).tips, e: e }; });
+      var selAll = ESE.pickSel(pool).map(function (x) { return { e: pool.filter(function (p) { return p.id === x.id; })[0].e, c: x.c }; });
       var sel = selAll.filter(function (x) { return ouFit(x.c.s); });
-      h += sec("Meine Auswahl", "", (sel.length ? bullets(sel.map(function (x) { return hm(x.e.st) + " " + SRC_NAME[x.e.src] + ", " + x.e.h + " – " + x.e.a + ": " + (x.c.k === "tt" ? "Team " + x.c.tp + " " : KIND[x.c.k] + " ") + selDe(x.c.sel) + " @" + D(x.c.o, 2) + " (" + x.c.k8 + "/" + x.c.rn + ", Basis " + PC(x.c.bp) + ")"; }))
+      h += sec("Meine Auswahl", "", (sel.length ? bullets(sel.map(function (x) { return hm(x.e.st) + (x.e.t <= now ? " (live)" : "") + " " + SRC_NAME[x.e.src] + ", " + x.e.h + " – " + x.e.a + ": " + (x.c.k === "tt" ? "Team " + x.c.tp + " " : KIND[x.c.k] + " ") + selDe(x.c.sel) + (x.c.o === null ? " ohne Quote" : " @" + D(x.c.o, 2)) + " (" + x.c.k8 + "/" + x.c.rn + ", Basis " + PC(x.c.bp) + ")"; }))
         : small(selAll.length ? "In „Meine Auswahl“ steht gerade kein " + sideWort + "." : "Keine klare Auswahl: kein Tipp ist grün.")));
     }
     if (b) h += '<section class="sec tight"><details data-det="openLast"' + (S.openLast ? " open" : "") + "><summary>" + esc("Letzte Tipps: " + b.l10[0] + " von " + b.l10[1] + " (letzte 10)") + "</summary>" +
@@ -299,10 +353,10 @@
       txt("Warnungen: Datenstand älter als " + SNAP_WARN_MIN + " Min. = gelb, älter als 60 Min. = rot; neuestes Ergebnis einer Liga älter als 2 Std. = rot (bei esportsbattle läuft sonst fast immer ein Turnier; bei Valkyrie/Valhalla kann es nachts Pausen geben)."));
     var c = DATA.chk;
     if (c) h += sec("Vollständigkeit (Spielplan-Abgleich)", "", txt("Spielplan im Wettfeed: " + c.alt + " Spiele, alle als Karte: " + c.cards + (c.noOdds ? " (davon " + c.noOdds + " noch ohne Quoten)" : "") + ". Offizieller Spielplan (drafted.gg, Valkyrie/Valhalla) im Fenster: " + c.off + ", davon im Wettfeed " + c.offIn + ", ohne Wettfeed " + c.noq + " (stehen unter „Weitere Spiele“). " + (c.volta ? c.volta + " Volta-Spiele bewusst ausgenommen. " : "") + "Ergebnis: " + (c.ok ? "vollständig." : "Lücke gefunden.")) + ((c.msgs || []).length ? bullets(c.msgs) : ""));
-    h += sec("Hinweise zur Liste „Nächste“", "", bullets(["Alle Zeiten MEZ (Europe/Berlin).", "Gezeigt werden alle kommenden Spiele der drei Ligen" + (DATA.win ? " der nächsten " + Math.round(DATA.win / 60) + " Stunden" : "") + "; Spiele, die laufen oder in weniger als " + DATA.buf + " Min. starten, sind ausgeblendet.", "Spiele ohne passenden Tipp und Spiele laut Spielplan ohne Quoten: unter „Filter“ → „Spiele ohne Tipp zeigen“.", "Je Tipp ist die passende Torreihe (FT oder HZ) sichtbar, die andere lässt sich aufklappen. Der umrandete Wert ist das zuletzt beendete Spiel."]));
-    h += sec("Regeln (wie im Chat)", "", bullets([
+    h += sec("Hinweise zur Liste „Nächste“", "", bullets(["Alle Zeiten MEZ (Europe/Berlin).", "Zeitfenster oben: „Live“ = nur laufende Spiele, „Jetzt gleich“ = laufende und Start in bis zu 15 Min., „Demnächst“ = laufende und Start in bis zu 60 Min. (Standard), „Nächste 4 Std.“ = laufende und alle Spiele der nächsten 4 Stunden. Laufende Spiele sind mit LIVE markiert und verschwinden nach dem Ende (Ergebnis in den Daten oder Spielzeit + 6 Min.).", "Laufende Spiele behalten die Empfehlung von vor dem Spiel; die Quoten können sich inzwischen geändert haben. Gibt es keinen Quoten-Feed mehr, kommt die Empfehlung nur aus der Statistik („keine Quote“), die Quote musst du selbst prüfen.", "Mit den Reglern unter „Regeln“ lassen sich die Schwellen ändern (Standard = Chat-Regeln, auf dem Gerät gespeichert).", "Spiele ohne passenden Tipp und Spiele laut Spielplan ohne Quoten: unter „Filter“ → „Spiele ohne Tipp zeigen“.", "Je Tipp ist die passende Torreihe (FT oder HZ) sichtbar, die andere lässt sich aufklappen. Der umrandete Wert ist das zuletzt beendete Spiel."]));
+    h += sec("Standardregeln (wie im Chat)", "", bullets([
       "Nur Gesamt- (FT) und Halbzeit-Märkte (HZ), Über und Unter. Team-Tipps nur bei Basis ab 70 % und mindestens 7 von 8.",
-      "Filter: Start frühestens in " + DATA.buf + " Min., mindestens 6 Duelle in den letzten 8, Basis ab 60 %, letzte 8 ab 62,5 % (5 von 8), Quote ab 1,40.",
+      "Filter: mindestens 6 Duelle in den letzten 8, Basis ab 60 %, letzte 8 ab 62,5 % (5 von 8), Quote ab 1,40.",
       "Statistik zuerst: Basis mit n (esportsbattle 15 Tage, Valkyrie und Valhalla 20 Tage), letzte 8 Duelle, letzte 24 Stunden, Trend. Die Quote dient nur zur Kontrolle.",
       "Pro Markt und Spiel steht die beste Linie als Tipp, weitere passende Linien darunter. Alle übrigen kommenden Spiele stehen mit Grund unter „Spiele ohne passenden Tipp“.",
       "Torreihen: die letzten 10 Duelle, links alt, rechts neu; der umrandete Wert ist das zuletzt beendete Spiel. Grün = hätte gepasst, rot = nicht.",
@@ -326,6 +380,7 @@
   }
   var app = document.getElementById("app"), bar = document.getElementById("tabbar");
   function render() {
+    CACHE = {};
     var f = document.activeElement, fid = f && f.id ? f.id : null, ss = null, se = null;
     try { if (fid) { ss = f.selectionStart; se = f.selectionEnd; } } catch (e) { /* number-Felder */ }
     var body = "";
@@ -341,14 +396,16 @@
 
   /* ---------- Ereignisse ---------- */
   document.addEventListener("click", function (ev) {
-    var t = ev.target.closest ? ev.target.closest("[data-set],[data-tog],[data-area],[data-act]") : null;
+    var t = ev.target.closest ? ev.target.closest("[data-set],[data-tog],[data-rtog],[data-area],[data-act]") : null;
     if (!t) return;
     if (t.dataset.area) { S.area = t.dataset.area; save(); render(); window.scrollTo(0, 0); return; }
     if (t.dataset.set) { S[t.dataset.set] = t.dataset.v; if (t.dataset.set === "qLg") { S.qA = ""; S.qB = ""; } save(); render(); return; }
     if (t.dataset.tog) { S[t.dataset.tog] = !S[t.dataset.tog]; save(); render(); return; }
+    if (t.dataset.rtog) { RULES[t.dataset.rtog] = !RULES[t.dataset.rtog]; saveRules(); render(); return; }
+    if (t.dataset.act === "rreset") { Object.keys(RDEF).forEach(function (k) { RULES[k] = RDEF[k]; }); saveRules(); render(); return; }
     if (t.dataset.act === "reload") { ev.preventDefault(); ev.stopPropagation(); load(true); }
   });
-  document.addEventListener("keydown", function (ev) { var t = ev.target; if (t && t.dataset && t.dataset.tog && (ev.key === " " || ev.key === "Enter")) { ev.preventDefault(); t.click(); } });
+  document.addEventListener("keydown", function (ev) { var t = ev.target; if (t && t.dataset && (t.dataset.tog || t.dataset.rtog) && (ev.key === " " || ev.key === "Enter")) { ev.preventDefault(); t.click(); } });
   document.addEventListener("change", function (ev) {
     var t = ev.target;
     if (t.dataset && t.dataset.sel) { S[t.dataset.sel] = t.value; if (t.dataset.sel === "qA") S.qB = ""; save(); render(); }
@@ -356,6 +413,15 @@
   /* Textfelder: erst bei „Fertig“/Enter/Verlassen neu rechnen (kein Tastatur-Flackern auf dem iPhone) */
   document.addEventListener("change", function (ev) { var t = ev.target; if (t.dataset && t.dataset.inp) { S[t.dataset.inp] = t.value; save(); render(); } });
   document.addEventListener("keydown", function (ev) { var t = ev.target; if (t.dataset && t.dataset.inp && ev.key === "Enter") { t.blur(); } });
+  /* Regler: beim Ziehen nur Wert anzeigen und speichern, erst beim Loslassen neu rechnen */
+  document.addEventListener("input", function (ev) {
+    var t = ev.target; if (!t.dataset || !t.dataset.rng) return;
+    var sp = RSL.filter(function (r) { return r[0] === t.dataset.rng; })[0]; if (!sp) return;
+    var v = parseFloat(t.value); if (!isFinite(v)) return;
+    RULES[sp[0]] = Math.round(v * sp[5] * 1000) / 1000; saveRules();
+    var lbl = app.querySelector('[data-rv="' + sp[0] + '"]'); if (lbl) lbl.textContent = rFmt(sp[6], v);
+  });
+  document.addEventListener("change", function (ev) { var t = ev.target; if (t.dataset && t.dataset.rng) render(); });
   document.addEventListener("toggle", function (ev) { var t = ev.target; if (t.dataset && t.dataset.det) { S[t.dataset.det] = t.open; save(); } }, true);
 
   /* ---------- Laden ---------- */
@@ -366,7 +432,7 @@
       if (!r.ok) throw new Error("HTTP " + r.status); return r.json();
     }).then(function (d) {
       if (!d || !d.leagues || !d.events) throw new Error("Datei unvollständig");
-      if (!DATA || d.genT > DATA.genT) { DATA = d; changed = true; }
+      if (!DATA || d.genT > DATA.genT) { DATA = d; PIDX = null; CACHE = {}; changed = true; }
       if (LOAD_ERR) changed = true;
       LOADED_AT = Date.now(); LOAD_ERR = "";
     }).catch(function (e) { LOAD_ERR = (e && e.name === "AbortError") ? "Zeitüberschreitung" : (e && e.message) || "Netzwerkfehler"; changed = !DATA; })
