@@ -83,3 +83,30 @@ details[open] summary{margin-bottom:10px}
 a{color:var(--acc)}
 svg.chart text{fill:var(--tx3);font-size:10px}
 @media (max-width:440px){.seq .an{display:none}.seq .lb{flex-basis:26px}}
+h1{font-size:17px;margin:4px 0 8px;color:var(--tx2)}
+.status{padding:0;background:transparent;border:none;gap:6px}
+.stLine{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 12px;border-radius:12px;font-size:14px;font-weight:600;background:var(--okS);color:var(--ok)}
+.stLine.warn{background:var(--warnS);color:var(--warn)}.stLine.bad{background:var(--badS);color:var(--bad)}
+.stLine .dot{width:8px;height:8px;border-radius:4px;background:currentColor;flex:0 0 auto}
+.stLine .stT{flex:1 1 auto;min-width:0}
+.stLine .btn{padding:3px 10px;background:rgba(255,255,255,.08);color:inherit}
+.stWarn{font-size:13px;padding:6px 12px;border-radius:10px;background:var(--warnS);color:var(--warn)}
+.stWarn.bad{background:var(--badS);color:var(--bad)}
+.status details,.sec details{padding:8px 12px}
+.status details summary,.sec details summary{font-size:13.5px}
+.status details[open]{display:flex;flex-direction:column;gap:8px}
+.sec.tight{margin:12px 0;gap:8px}
+.tgl{display:flex;flex-direction:column;gap:12px}
+.ovl{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;font-weight:600;margin:10px 0 4px}
+.ovl .pill{padding:2px 9px}
+details.mini{background:transparent;border:none;padding:0}
+details.mini summary{font-size:12.5px;color:var(--tx3);font-weight:500}
+details.mini[open] summary{margin-bottom:6px}
+.card{gap:8px;padding:12px}
+.tip{gap:6px;padding-top:10px}
+.status details.stDet{padding:0;border:none;background:transparent}
+.status details.stDet summary{list-style:none;margin:0}
+.status details.stDet summary::-webkit-details-marker{display:none}
+.stLine{font-size:13.5px;cursor:pointer}
+.stLine .more{font-size:12px;font-weight:500;opacity:.75}
+.status details.stDet[open] .lgs{margin-top:8px}

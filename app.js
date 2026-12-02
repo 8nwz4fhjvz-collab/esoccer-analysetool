@@ -10,7 +10,7 @@
   var SNAP_WARN_MIN = 20, LEAGUE_WARN_MIN = 120, RELOAD_MS = 120000;
   var DEF = { area: "heute", lg: "alle", ou: "alle", onlyGreen: false, showOm: false, showSel: false, showNo: false,
     rLg: "valhalla", rMk: "ht:1", rSide: "over", rSort: "base", rMinN: "15", rQ: "", rToday: false, rN: "40",
-    qLg: "valhalla", qA: "", qB: "", qS: "", bG: "Liga", openTage: false, showNoq: false };
+    qLg: "valhalla", qA: "", qB: "", qS: "", bG: "Liga", openTage: false, showNoq: false, openStatus: false, openFilter: false, openLast: false };
   var S = {};
   try { S = JSON.parse(localStorage.getItem("esoccer-ui") || "{}") || {}; } catch (e) { S = {}; }
   Object.keys(DEF).forEach(function (k) { if (!(k in S) || typeof S[k] !== typeof DEF[k]) S[k] = DEF[k]; });
@@ -98,55 +98,55 @@
       '<path d="' + path + '" fill="none" stroke="var(--c0)" stroke-width="2.5" stroke-linejoin="round"/>' + lbl + "</svg>";
   }
 
-  /* ---------- Datenstand oben ---------- */
+  /* ---------- Datenstand oben: eine farbige Zeile, Details zugeklappt ---------- */
   function statusBox() {
-    if (!DATA) return '<div class="status ' + (LOAD_ERR ? "bad" : "") + '"><div class="stBig">' + esc(LOAD_ERR ? "Daten konnten nicht geladen werden" : "Lade Daten …") + "</div>" + (LOAD_ERR ? small(LOAD_ERR) + '<div><button class="btn" data-act="reload">Neu laden</button></div>' : "") + "</div>";
-    var snap = ageMin(DATA.genT), worst = snap > SNAP_WARN_MIN ? "warn" : "";
-    var lgs = DATA.leagues.map(function (l) {
-      var a = ageMin(l.lastT), c = a > LEAGUE_WARN_MIN ? "bad" : a > 60 ? "warn" : "ok";
-      if (c === "bad") worst = "bad";
-      return '<div class="lg ' + c + '">' + esc(SRC_NAME[l.src]) + "<b>" + esc(hm(l.last)) + " · " + esc(ageTxt(a)) + "</b>letztes Spiel</div>";
-    }).join("");
-    if (snap > 60) worst = "bad";
-    var msg = "";
-    if (snap > SNAP_WARN_MIN) msg += callout(snap > 60 ? "b" : "w", "Achtung: Der Datenstand ist " + ageTxt(snap) + " alt (Soll: alle 10 Min.). Neue Spiele und Quoten fehlen eventuell.");
-    DATA.leagues.forEach(function (l) { var a = ageMin(l.lastT); if (a > LEAGUE_WARN_MIN) msg += callout("b", SRC_NAME[l.src] + ": neuestes Ergebnis ist " + ageTxt(a) + " alt. Torreihen und Quoten dieser Liga sind nicht aktuell."); });
-    return '<div class="status ' + worst + '"><div class="stRow"><span class="stBig">Stand ' + esc(hm(DATA.gen)) + " Uhr · vor " + esc(ageTxt(snap)) + "</span>" +
-      '<span class="cap">Quoten ' + esc(DATA.oddsT ? berlinHM(DATA.oddsT) + " Uhr" : "–") + " · geladen " + esc(berlinHM(LOADED_AT)) + (LOADING ? " · lädt …" : "") + "</span>" +
-      '<button class="btn" data-act="reload" style="margin-left:auto">↻</button></div><div class="lgs">' + lgs + "</div>" + msg + (LOAD_ERR ? small("Letzter Abruf fehlgeschlagen: " + LOAD_ERR, "y") : "") + "</div>";
+    if (!DATA) return '<div class="status"><div class="stLine ' + (LOAD_ERR ? "bad" : "") + '"><span class="dot"></span><span>' + esc(LOAD_ERR ? "Daten konnten nicht geladen werden (" + LOAD_ERR + ")" : "Lade Daten …") + "</span>" + (LOAD_ERR ? '<button class="btn" data-act="reload">↻</button>' : "") + "</div></div>";
+    var snap = ageMin(DATA.genT), lvl = snap > 60 ? "bad" : snap > SNAP_WARN_MIN ? "warn" : "ok", warns = [];
+    if (snap > SNAP_WARN_MIN) warns.push([snap > 60 ? "bad" : "warn", "Datenstand " + ageTxt(snap) + " alt – neue Spiele und Quoten fehlen evtl."]);
+    DATA.leagues.forEach(function (l) { var a = ageMin(l.lastT); if (a > LEAGUE_WARN_MIN) { lvl = "bad"; warns.push(["bad", SRC_NAME[l.src] + ": neuestes Ergebnis " + ageTxt(a) + " alt"]); } });
+    if (DATA.chk && DATA.chk.ok === false) { if (lvl === "ok") lvl = "warn"; warns.push(["warn", "Spielplan-Abgleich: " + ((DATA.chk.msgs || [])[0] || "Lücke gefunden")]); }
+    if (LOAD_ERR) { if (lvl === "ok") lvl = "warn"; warns.push(["warn", "Letzter Abruf fehlgeschlagen: " + LOAD_ERR]); }
+    var head = (lvl === "ok" ? "Daten aktuell" : lvl === "warn" ? "Teils veraltet" : "Veraltet") + " · " + hm(DATA.gen) + " MEZ · vor " + ageTxt(snap) + (LOADING ? " · lädt …" : "");
+    var lgs = DATA.leagues.map(function (l) { var a = ageMin(l.lastT), c = a > LEAGUE_WARN_MIN ? "bad" : a > 60 ? "warn" : "ok"; return '<div class="lg ' + c + '">' + esc(SRC_NAME[l.src]) + "<b>" + esc(hm(l.last) + " · " + ageTxt(a)) + "</b>letztes Spiel</div>"; }).join("");
+    var c = DATA.chk;
+    var det = '<details class="stDet" data-det="openStatus"' + (S.openStatus ? " open" : "") + '><summary class="stLine ' + lvl + '"><span class="dot"></span><span class="stT">' + esc(head) + '</span><span class="more">Details</span><button class="btn" data-act="reload" aria-label="Neu laden">↻</button></summary><div class="lgs">' + lgs + "</div>" +
+      small("Quoten " + (DATA.oddsT ? berlinHM(DATA.oddsT) + " Uhr" : "–") + " · Seite geladen " + berlinHM(LOADED_AT) + " Uhr · lädt alle 2 Min. neu. Alle Zeiten MEZ (Europe/Berlin).") +
+      (c ? small("Spielplan-Abgleich: " + c.cards + " Spiele als Karte" + (c.noq ? ", " + c.noq + " weitere laut Spielplan noch ohne Quoten" : "") + " · " + (c.ok ? "vollständig" : "Lücke") + ((c.msgs || []).length ? " – " + c.msgs.join(" · ") : "")) : "") + "</details>";
+    return '<div class="status">' + det + warns.map(function (w) { return '<div class="stWarn ' + w[0] + '">' + esc(w[1]) + "</div>"; }).join("") + "</div>";
   }
 
   /* ---------- Nächste ---------- */
+  function statsLine(c) {
+    return "Basis " + PC(c.bp) + " (n=" + (c.bn === null ? "–" : c.bn) + ") · letzte " + (c.rn === null ? 8 : c.rn) + ": " + (c.k8 === null ? "–" : c.k8 + "/" + c.rn) + " · 24 h " + (c.ln ? PC(c.lp) + " (" + c.ln + ")" : "–");
+  }
   function tipBlock(e, c) {
     var isHt = c.k === "ht", name = (c.k === "tt" ? "Team " + c.tp + " " : KIND[c.k] + " ") + selDe(c.sel);
     var ampLbl = c.amp === "g" ? "stark" : c.amp === "y" ? "wackelig" : "auslassen";
-    var vv = c.vals.filter(function (x) { return x >= 0; }).slice(-3);
-    var trend = c.bm !== null && vv.length >= 3 ? "Trend: letzte 3 Ø " + D((vv[0] + vv[1] + vv[2]) / 3, 1) + " vs. Basis Ø " + D(c.bm, 1) : "";
-    var h = '<div class="tip"><div class="tipH"><span class="tipN">' + esc(name) + '</span><span class="cap">@' + esc(D(c.o, 2)) + " (nur Kontrolle)</span>" + pill(c.amp, ampLbl) + "</div>";
-    h += rateBar([{ label: "Basis n=" + (c.bn === null ? "–" : c.bn), v: c.bp }, { label: "Letzte " + (c.rn === null ? "8" : c.rn), v: c.rp }, { label: "24 h n=" + (c.ln === null ? 0 : c.ln), v: c.ln ? c.lp : null }]);
-    h += small((c.k8 !== null && c.rn !== null ? c.k8 + " von " + c.rn + " der letzten Duelle passten" : "") + (trend ? " · " + trend : ""));
-    if (c.k === "tt") h += seq(c.tp, c.vals, c.l, c.s, true);
-    else h += seq("FT", e.f, isHt ? null : c.l, isHt ? null : c.s, !isHt) + seq("HZ", e.hz, isHt ? c.l : null, isHt ? c.s : null, isHt);
-    c.red.forEach(function (w) { h += small("⚠️ " + w, "r"); });
-    c.yel.forEach(function (w) { h += small("Hinweis: " + w, "y"); });
-    if (c.alt && c.alt.length) h += small("Weitere passende Linien: " + c.alt.map(selDe).join(" · "));
+    var vv = (c.vals || []).filter(function (x) { return x >= 0; }).slice(-3);
+    var trend = c.bm !== null && c.bm !== undefined && vv.length >= 3 ? "Trend: letzte 3 Ø " + D((vv[0] + vv[1] + vv[2]) / 3, 1) + " vs. Basis Ø " + D(c.bm, 1) : "";
+    var h = '<div class="tip"><div class="tipH"><span class="tipN">' + esc(name) + "</span>" + pill(c.amp, ampLbl) + '<span class="cap">@' + esc(D(c.o, 2)) + " (Kontrolle)</span></div>";
+    h += small(statsLine(c) + (trend ? " · " + trend : ""));
+    if (c.k === "tt") h += seq(c.tp, c.vals, c.l, c.s, true) + '<details class="mini"><summary>FT/HZ-Reihen</summary>' + seq("FT", e.f, null, null, false) + seq("HZ", e.hz, null, null, false) + "</details>";
+    else h += (isHt ? seq("HZ", e.hz, c.l, c.s, true) : seq("FT", e.f, c.l, c.s, true)) + '<details class="mini"><summary>' + (isHt ? "FT-Reihe" : "HZ-Reihe") + "</summary>" + (isHt ? seq("FT", e.f, null, null, false) : seq("HZ", e.hz, null, null, false)) + "</details>";
+    (c.red || []).forEach(function (w) { h += small("⚠️ " + w, "r"); });
+    (c.yel || []).forEach(function (w) { h += small("Hinweis: " + w, "y"); });
+    if (c.alt && c.alt.length) h += small("Weitere Linien: " + c.alt.map(selDe).join(" · "));
     return h + "</div>";
   }
   function omFit(o) { return S.ou === "alle" || o.sel.indexOf(S.ou === "over" ? "Over" : "Under") === 0; }
-  function evHead(e) {
+  function evHead(e, withLeague) {
     var mins = Math.round((e.t - Date.now()) / 60000);
-    return '<div class="meta">' + esc(hm(e.st) + " Uhr · in " + mins + " Min. · " + SRC_NAME[e.src] + " · " + e.comp + " · " + e.n + " Duelle in der Basis") + '</div><div class="title">' + esc(e.h + " gegen " + e.a) + "</div>";
+    return '<div class="meta">' + esc(hm(e.st) + " · in " + mins + " Min." + (withLeague ? " · " + SRC_NAME[e.src] : "") + " · " + e.comp + " · n=" + e.n) + '</div><div class="title">' + esc(e.h + " – " + e.a) + "</div>";
   }
   function evCard(e, tips) {
     var h = evHead(e) + tips.map(function (c) { return tipBlock(e, c); }).join("");
-    var om = e.om.filter(omFit);
+    var om = (e.om || []).filter(omFit);
     if (om.length && S.showOm) h += small("Weggelassen: " + om.map(function (o) { return (o.k === "tt" ? "Team " + o.tp + " " : KIND[o.k] + " ") + selDe(o.sel) + " (" + o.why.join(", ") + ")"; }).join(" · "));
     return card(h);
   }
   function noTipCard(e, why) {
     var h = evHead(e) + small("Kein Tipp: " + why.map(selDe).join(" · "));
-    if (e.f.length) h += seq("FT", e.f, null, null, false) + seq("HZ", e.hz, null, null, false);
-    else h += small("Noch keine Duelle dieser Paarung in den Daten.");
+    h += e.f && e.f.length ? '<details class="mini"><summary>Torreihen</summary>' + seq("FT", e.f, null, null, false) + seq("HZ", e.hz, null, null, false) + "</details>" : small("Noch keine Duelle dieser Paarung in den Daten.");
     return card(h, "mute");
   }
   function heute() {
@@ -155,50 +155,44 @@
     function ouFit(s) { return S.ou === "alle" || s === S.ou; }
     function tipFit(c) { return ouFit(c.s) && (!S.onlyGreen || c.amp === "g"); }
     var rows = vis.map(function (e) { return { e: e, tips: e.tips.filter(tipFit) }; });
-    var withTips = rows.filter(function (x) { return x.tips.length > 0 || (S.showOm && x.e.om.some(omFit)); });
+    var withTips = rows.filter(function (x) { return x.tips.length > 0 || (S.showOm && (x.e.om || []).some(omFit)); });
     var noTips = rows.filter(function (x) { return withTips.indexOf(x) < 0; });
     var all = [].concat.apply([], withTips.map(function (x) { return x.tips; }));
     var nG = all.filter(function (c) { return c.amp === "g"; }).length, nY = all.filter(function (c) { return c.amp === "y"; }).length, nR = all.filter(function (c) { return c.amp === "r"; }).length;
     var sideWort = S.ou === "over" ? "Über-Tipp" : S.ou === "under" ? "Unter-Tipp" : "Tipp";
     var b = DATA.bil, lr = b && b.lastRound ? b.lastRound : null;
     var weak = b ? b.l10[1] > 0 && b.l10[0] / b.l10[1] < 0.5 : false, lrWeak = lr ? lr[2] > 0 && lr[1] / lr[2] < 0.5 : false;
-    var counts = SRCS.map(function (s) { var a = DATA.events.filter(function (e) { return e.src === s && e.t >= lim; }).length, b2 = (DATA.noq || []).filter(function (r) { return r.src === s && r.t >= lim; }).length; return SRC_NAME[s] + " " + a + (b2 ? " (+" + b2 + " ohne Quoten)" : ""); }).join(", ");
-    var h = sec("Nächste Spiele", "Alle Zeiten MEZ (Europe/Berlin). Kommende Spiele" + (DATA.win ? " der nächsten " + Math.round(DATA.win / 60) + " Std." : "") + ": " + counts + ". Spiele, die laufen oder in weniger als " + DATA.buf + " Min. starten, sind ausgeblendet.",
-      seg("lg", [["alle", "Alle"], ["esportsbattle", "esportsbattle"], ["valkyrie", "Valkyrie"], ["valhalla", "Valhalla"]], S.lg) +
-      seg("ou", [["alle", "Alle"], ["over", "Nur Über"], ["under", "Nur Unter"]], S.ou) +
-      '<div class="row" style="gap:16px">' + tog("onlyGreen", "Nur starke Tipps (grün)") + tog("showOm", "Weggelassene Linien mit Grund zeigen") + tog("showSel", "Meine Auswahl anzeigen") + "</div>");
-    if (DATA.chk && DATA.chk.ok === false) h += callout("w", "Spielplan-Abgleich meldet eine Lücke: " + (DATA.chk.msgs || []).slice(0, 2).join(" · ") + " Details unter „Mehr“.");
-    if (b) h += sec("Letzte Tipps", "", txt((lr ? "Letzte abgerechnete Runde (" + dm(lr[0]) + "): " + lr[1] + " von " + lr[2] + " Treffern. " : "") + "Letzte 10 Tipps: " + b.l10[0] + " von " + b.l10[1] + ". Gesamt " + b.total[2] + " von " + b.total[1] + (b.open.length ? ". Offen: " + b.open.length + "." : ".")) + (weak || lrWeak ? callout("w", "Die letzten Runden liefen schwach. Vorerst Vorsicht oder Pause.") : ""));
-    if (!withTips.length) {
-      h += sec("Gerade keine passenden Tipps", "", txt("Für diese Auswahl gibt es kein kommendes Spiel mit einem " + sideWort + ", der die Regeln erfüllt (Basis ab 60 %, mindestens 5 von 8, Quote ab 1,40" + (S.onlyGreen ? ", als stark/grün" : "") + "). Die Liste wird alle 10 Minuten neu gefüllt."));
-    } else {
-      var nEv = vis.filter(function (e) { return e.tips.some(tipFit); }).length;
-      h += sec("Überblick: " + all.length + " " + (all.length === 1 ? sideWort : sideWort + "s") + " in " + nEv + " Spielen", "", '<div class="row">' + pill("g", nG + " stark") + pill("y", nY + " wackelig") + pill("r", nR + " auslassen") + "</div>" + (nG === 0 ? txt("Diesmal ist kein Tipp richtig stark. Die Runde kannst du auch auslassen.") : ""));
-      SRCS.filter(function (s) { return S.lg === "alle" || S.lg === s; }).forEach(function (s) {
-        var list = withTips.filter(function (x) { return x.e.src === s; });
-        if (list.length) h += sec(SRC_NAME[s] + " (" + list.length + ")", "", '<div class="cards">' + list.map(function (x) { return evCard(x.e, x.tips); }).join("") + "</div>");
-      });
-    }
-    if (noTips.length) {
-      h += '<section class="sec"><details data-det="showNo"' + (S.showNo ? " open" : "") + "><summary>" + esc("Spiele ohne passenden " + sideWort + " (" + noTips.length + ")") + '</summary><div class="cards">' +
-        noTips.map(function (x) { var e = x.e; var why = e.tips.length ? ["Tipps passen nicht zum Filter (" + [S.onlyGreen ? "nur grün" : "", S.ou !== "alle" ? (S.ou === "over" ? "nur Über" : "nur Unter") : ""].filter(Boolean).join(", ") + ")"] : e.why && e.why.length ? e.why : e.od === 0 ? ["Noch keine Quoten im Feed"] : ["Keine Linie erfüllt die Regeln"]; return noTipCard(e, why); }).join("") + "</div></details></section>";
-    }
-    var noq = (DATA.noq || []).filter(function (r) { return r.t >= lim && (S.lg === "alle" || r.src === S.lg); });
-    if (noq.length) {
-      h += '<section class="sec"><details data-det="showNoq"' + (S.showNoq ? " open" : "") + "><summary>" + esc("Weitere Spiele laut offiziellem Spielplan, noch ohne Wettangebot (" + noq.length + ")") + "</summary>" +
-        small("Diese Spiele stehen im Spielplan, aber (noch) nicht im Quoten-Feed von SG Casino. Ohne Quote gibt es keinen Tipp; sobald sie im Feed auftauchen, erscheinen sie oben als Karte.") +
-        '<div class="cards" style="margin-top:10px">' + noq.map(function (r) {
-          var head = '<div class="meta">' + esc(hm(r.st) + " Uhr · in " + Math.round((r.t - Date.now()) / 60000) + " Min. · " + SRC_NAME[r.src] + " · " + r.comp + " · " + r.n + " Duelle in der Basis" + (r.mf !== null ? " · Ø FT " + D(r.mf, 1) : "") + (r.mh !== null ? " · Ø HZ " + D(r.mh, 1) : "")) + '</div><div class="title">' + esc(r.h + " gegen " + r.a) + "</div>";
-          return card(head + (r.f.length ? seq("FT", r.f, null, null, false) + seq("HZ", r.hz, null, null, false) : small("Noch keine Duelle dieser Paarung in den Daten.")), "mute");
-        }).join("") + "</div></details></section>";
+    var nFilt = (S.onlyGreen ? 1 : 0) + (S.showNo ? 1 : 0) + (S.showOm ? 1 : 0) + (S.showSel ? 1 : 0);
+    var h = '<section class="sec tight">' + seg("lg", [["alle", "Alle"], ["esportsbattle", "esportsbattle"], ["valkyrie", "Valkyrie"], ["valhalla", "Valhalla"]], S.lg) +
+      seg("ou", [["alle", "Über + Unter"], ["over", "Nur Über"], ["under", "Nur Unter"]], S.ou) +
+      '<details data-det="openFilter"' + (S.openFilter ? " open" : "") + "><summary>Filter" + (nFilt ? " (" + nFilt + " aktiv)" : "") + '</summary><div class="tgl">' +
+      tog("onlyGreen", "Nur starke Tipps (grün)") + tog("showNo", "Spiele ohne Tipp zeigen") + tog("showOm", "Weggelassene Linien mit Grund") + tog("showSel", "Meine Auswahl anzeigen") + "</div></details></section>";
+    h += '<div class="ovl">' + esc(all.length + " " + (all.length === 1 ? sideWort : sideWort + "s") + " · " + vis.filter(function (e) { return e.tips.some(tipFit); }).length + " Spiele") + pill("g", String(nG)) + pill("y", String(nY)) + pill("r", String(nR)) + "</div>";
+    if (weak || lrWeak) h += '<div class="stWarn warn">' + esc("Die letzten Runden liefen schwach – Vorsicht oder Pause.") + "</div>";
+    if (!withTips.length) h += small("Gerade kein kommendes Spiel mit einem " + sideWort + ", der die Regeln erfüllt" + (S.onlyGreen ? " (nur grün)" : "") + ".");
+    else if (nG === 0) h += small("Kein Tipp ist richtig stark – die Runde kannst du auch auslassen.");
+    SRCS.filter(function (s) { return S.lg === "alle" || S.lg === s; }).forEach(function (s) {
+      var list = withTips.filter(function (x) { return x.e.src === s; });
+      if (list.length) h += '<section class="sec tight"><h2>' + esc(SRC_NAME[s] + " (" + list.length + ")") + '</h2><div class="cards">' + list.map(function (x) { return evCard(x.e, x.tips); }).join("") + "</div></section>";
+    });
+    if (S.showNo) {
+      if (noTips.length) h += sec("Ohne passenden " + sideWort + " (" + noTips.length + ")", "", '<div class="cards">' + noTips.map(function (x) {
+        var e = x.e, why = e.tips.length ? ["Tipps passen nicht zum Filter (" + [S.onlyGreen ? "nur grün" : "", S.ou !== "alle" ? (S.ou === "over" ? "nur Über" : "nur Unter") : ""].filter(Boolean).join(", ") + ")"] : e.why && e.why.length ? e.why : e.od === 0 ? ["Noch keine Quoten im Feed"] : ["Keine Linie erfüllt die Regeln"];
+        return noTipCard(e, why); }).join("") + "</div>");
+      var noq = (DATA.noq || []).filter(function (r) { return r.t >= lim && (S.lg === "alle" || r.src === S.lg); });
+      if (noq.length) h += sec("Laut Spielplan, noch ohne Quoten (" + noq.length + ")", "", '<div class="cards">' + noq.map(function (r) {
+        var head = '<div class="meta">' + esc(hm(r.st) + " · in " + Math.round((r.t - Date.now()) / 60000) + " Min. · " + SRC_NAME[r.src] + " · " + r.comp + " · n=" + r.n + (r.mf !== null ? " · Ø FT " + D(r.mf, 1) : "") + (r.mh !== null ? " · Ø HZ " + D(r.mh, 1) : "")) + '</div><div class="title">' + esc(r.h + " – " + r.a) + "</div>";
+        return card(head + (r.f.length ? '<details class="mini"><summary>Torreihen</summary>' + seq("FT", r.f, null, null, false) + seq("HZ", r.hz, null, null, false) + "</details>" : small("Noch keine Duelle dieser Paarung in den Daten.")), "mute");
+      }).join("") + "</div>");
     }
     if (S.showSel) {
       var selAll = DATA.sel.map(function (s) { var e = DATA.events.filter(function (x) { return x.id === s[0]; })[0]; var c = e ? e.tips.filter(function (t) { return t.k === s[1] && t.sel === s[2] && t.tp === s[3]; })[0] : null; return e && c && e.t >= lim ? { e: e, c: c } : null; }).filter(Boolean);
       var sel = selAll.filter(function (x) { return ouFit(x.c.s); });
-      h += sec("Meine Auswahl", "", (sel.length ? bullets(sel.map(function (x) { return hm(x.e.st) + " " + SRC_NAME[x.e.src] + ", " + x.e.h + " gegen " + x.e.a + ": " + (x.c.k === "tt" ? "Team " + x.c.tp + " " : KIND[x.c.k] + " ") + selDe(x.c.sel) + " @" + D(x.c.o, 2) + " (" + x.c.k8 + "/" + x.c.rn + ", Basis " + PC(x.c.bp) + ")"; }))
-        : txt(selAll.length ? "In „Meine Auswahl“ steht gerade kein " + sideWort + ". Unter „Alle“ bleiben die übrigen sichtbar." : "Keine klare Auswahl: kein Tipp ist grün. Lieber auslassen oder höchstens einen gelben Tipp nehmen.")) +
-        txt("Auswahl nach den Chat-Regeln: nur grüne Tipps (Basis ab 60 % mit n ab 15, mindestens 6 von 8, kein Gegentrend), Halbzeit-Märkte zuerst, höchstens ein Tipp pro Spiel. Du suchst selbst aus."));
+      h += sec("Meine Auswahl", "", (sel.length ? bullets(sel.map(function (x) { return hm(x.e.st) + " " + SRC_NAME[x.e.src] + ", " + x.e.h + " – " + x.e.a + ": " + (x.c.k === "tt" ? "Team " + x.c.tp + " " : KIND[x.c.k] + " ") + selDe(x.c.sel) + " @" + D(x.c.o, 2) + " (" + x.c.k8 + "/" + x.c.rn + ", Basis " + PC(x.c.bp) + ")"; }))
+        : small(selAll.length ? "In „Meine Auswahl“ steht gerade kein " + sideWort + "." : "Keine klare Auswahl: kein Tipp ist grün.")));
     }
+    if (b) h += '<section class="sec tight"><details data-det="openLast"' + (S.openLast ? " open" : "") + "><summary>" + esc("Letzte Tipps: " + b.l10[0] + " von " + b.l10[1] + " (letzte 10)") + "</summary>" +
+      small((lr ? "Letzte abgerechnete Runde (" + dm(lr[0]) + "): " + lr[1] + " von " + lr[2] + " Treffern. " : "") + "Gesamt " + b.total[2] + " von " + b.total[1] + (b.open.length ? ". Offen: " + b.open.length + "." : ".") + " Mehr unter „Bilanz“.") + "</details></section>";
     return h;
   }
 
@@ -297,6 +291,7 @@
       txt("Warnungen: Datenstand älter als " + SNAP_WARN_MIN + " Min. = gelb, älter als 60 Min. = rot; neuestes Ergebnis einer Liga älter als 2 Std. = rot (bei esportsbattle läuft sonst fast immer ein Turnier; bei Valkyrie/Valhalla kann es nachts Pausen geben)."));
     var c = DATA.chk;
     if (c) h += sec("Vollständigkeit (Spielplan-Abgleich)", "", txt("Spielplan im Wettfeed: " + c.alt + " Spiele, alle als Karte: " + c.cards + (c.noOdds ? " (davon " + c.noOdds + " noch ohne Quoten)" : "") + ". Offizieller Spielplan (drafted.gg, Valkyrie/Valhalla) im Fenster: " + c.off + ", davon im Wettfeed " + c.offIn + ", ohne Wettfeed " + c.noq + " (stehen unter „Weitere Spiele“). " + (c.volta ? c.volta + " Volta-Spiele bewusst ausgenommen. " : "") + "Ergebnis: " + (c.ok ? "vollständig." : "Lücke gefunden.")) + ((c.msgs || []).length ? bullets(c.msgs) : ""));
+    h += sec("Hinweise zur Liste „Nächste“", "", bullets(["Alle Zeiten MEZ (Europe/Berlin).", "Gezeigt werden alle kommenden Spiele der drei Ligen" + (DATA.win ? " der nächsten " + Math.round(DATA.win / 60) + " Stunden" : "") + "; Spiele, die laufen oder in weniger als " + DATA.buf + " Min. starten, sind ausgeblendet.", "Spiele ohne passenden Tipp und Spiele laut Spielplan ohne Quoten: unter „Filter“ → „Spiele ohne Tipp zeigen“.", "Je Tipp ist die passende Torreihe (FT oder HZ) sichtbar, die andere lässt sich aufklappen. Der umrandete Wert ist das zuletzt beendete Spiel."]));
     h += sec("Regeln (wie im Chat)", "", bullets([
       "Nur Gesamt- (FT) und Halbzeit-Märkte (HZ), Über und Unter. Team-Tipps nur bei Basis ab 70 % und mindestens 7 von 8.",
       "Filter: Start frühestens in " + DATA.buf + " Min., mindestens 6 Duelle in den letzten 8, Basis ab 60 %, letzte 8 ab 62,5 % (5 von 8), Quote ab 1,40.",
@@ -330,7 +325,7 @@
       try { body = S.area === "rank" ? ranking() : S.area === "abfrage" ? abfrage() : S.area === "bilanz" ? bilanz() : S.area === "mehr" ? mehr() : heute(); }
       catch (e) { body = callout("b", "Anzeigefehler: " + e.message); }
     }
-    app.innerHTML = "<h1>eSoccer-Analysetool</h1>" + statusBox() + body + '<div class="foot">Auswertung vergangener Spiele, keine Gewinn-Garantie' + (DATA ? " · Datenstand " + esc(dm(DATA.gen)) + " Uhr (MEZ)" : "") + "</div>";
+    app.innerHTML = '<h1>eSoccer-Analysetool</h1>' + statusBox() + body + '<div class="foot">Auswertung vergangener Spiele, keine Gewinn-Garantie' + (DATA ? " · Datenstand " + esc(dm(DATA.gen)) + " Uhr (MEZ)" : "") + "</div>";
     bar.innerHTML = tabbar(); bar.hidden = false;
     if (fid) { var n = document.getElementById(fid); if (n) { n.focus(); try { if (ss !== null) n.setSelectionRange(ss, se); } catch (e) { /* ok */ } } }
   }
@@ -343,7 +338,7 @@
     if (t.dataset.area) { S.area = t.dataset.area; save(); render(); window.scrollTo(0, 0); return; }
     if (t.dataset.set) { S[t.dataset.set] = t.dataset.v; if (t.dataset.set === "qLg") { S.qA = ""; S.qB = ""; } save(); render(); return; }
     if (t.dataset.tog) { S[t.dataset.tog] = !S[t.dataset.tog]; save(); render(); return; }
-    if (t.dataset.act === "reload") { load(true); }
+    if (t.dataset.act === "reload") { ev.preventDefault(); ev.stopPropagation(); load(true); }
   });
   document.addEventListener("keydown", function (ev) { var t = ev.target; if (t && t.dataset && t.dataset.tog && (ev.key === " " || ev.key === "Enter")) { ev.preventDefault(); t.click(); } });
   document.addEventListener("change", function (ev) {
