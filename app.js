@@ -355,15 +355,15 @@
       h += m.vals.length ? seq(team ? "Tore" : "Serie", m.vals, null, null, false) : small(team ? "Keine Team-Torreihe verfügbar." : "Noch keine Duelle dieser Paarung in den Daten.");
       if (m.rows.length) {
         var cols = ["Linie"], o = sd !== "under", u = sd !== "over";
-        if (o) cols.push("Ü %", "Ü L8", "Ü Q"); if (u) cols.push("U %", "U L8", "U Q");
+        if (o) cols.push("Über", "Quote"); if (u) cols.push("Unter", "Quote");
         h += table(cols, m.rows.map(function (r) {
           var row = [(r.book ? "● " : "") + D(r.l, 1) + (r.main ? " (Haupt)" : "")];
-          if (o) row.push(PC(r.ov), r.n8 ? r.k8o + "/" + r.n8 : "–", r.qo === null ? "–" : D(r.qo, 2));
-          if (u) row.push(PC(r.un), r.n8 ? r.k8u + "/" + r.n8 : "–", r.qu === null ? "–" : D(r.qu, 2));
+          if (o) row.push(PC(r.ov) + (r.n8 ? " · " + r.k8o + "/" + r.n8 : ""), r.qo === null ? "–" : D(r.qo, 2));
+          if (u) row.push(PC(r.un) + (r.n8 ? " · " + r.k8u + "/" + r.n8 : ""), r.qu === null ? "–" : D(r.qu, 2));
           return row; }));
       } else if (team) h += small("Keine Team-Linien im Feed.");
     });
-    return h + small("Ü/U % = Basis-Trefferquote der Paarung, L8 = Treffer in den letzten 8 Duellen, Q = Quote beim Buchmacher, ● = Linie beim Buchmacher.");
+    return h + small("Über/Unter: Basis-Trefferquote der Paarung · Treffer in den letzten 8 Duellen; Quote = Buchmacher; ● = Linie beim Buchmacher.");
   }
   function gCard(x) {
     var e = x.e, g = x.g, ft = g.mk[0], ht = g.mk[1], live = e.t <= Date.now();

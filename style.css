@@ -125,3 +125,7 @@ details.mini[open] summary{margin-bottom:6px}
 .gm{font-weight:600;font-size:13.5px;margin-top:8px;color:var(--tx)}
 .card details.mini .tw{margin:4px 0}
 .card details.mini table{font-size:12.5px}
+
+.sec.tight>.fld{flex:0 0 auto}
+.card details.mini th,.card details.mini td{padding:6px 5px}
+.card details.mini td:first-child,.card details.mini th:first-child{padding-left:8px}
