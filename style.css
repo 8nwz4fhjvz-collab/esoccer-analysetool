@@ -122,3 +122,6 @@ details.mini[open] summary{margin-bottom:6px}
 .btn.rst{align-self:flex-start;background:var(--card2);color:var(--tx)}
 .btn.rst:disabled{opacity:.4;cursor:default}
 .tgl.quick{flex-direction:row;flex-wrap:wrap;align-items:center;padding:2px 4px 6px}
+.gm{font-weight:600;font-size:13.5px;margin-top:8px;color:var(--tx)}
+.card details.mini .tw{margin:4px 0}
+.card details.mini table{font-size:12.5px}
