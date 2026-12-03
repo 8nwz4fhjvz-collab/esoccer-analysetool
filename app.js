@@ -115,7 +115,7 @@
   function inputF(key, label, ph, type) { return '<div class="fld"><label>' + esc(label) + '</label><input data-inp="' + key + '" id="inp-' + key + '" value="' + esc(S[key]) + '" placeholder="' + esc(ph || "") + '"' + (type === "number" ? ' inputmode="numeric" type="number"' : ' type="search" autocomplete="off" autocapitalize="off" spellcheck="false"') + "></div>"; }
   function table(cols, rows) {
     return '<div class="tw"><table><thead><tr>' + cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>" +
-      rows.map(function (r) { return "<tr>" + r.map(function (c) { if (c && typeof c === "object") return '<td class="' + (c.tone || "") + '">' + esc(c.text) + "</td>"; return "<td>" + esc(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
+      rows.map(function (r) { var rc = ""; r.forEach(function (c) { if (c && typeof c === "object" && c.row) rc = c.row; }); return "<tr" + (rc ? ' class="' + rc + '"' : "") + ">" + r.map(function (c) { if (c && typeof c === "object") return '<td class="' + (c.tone || "") + '">' + esc(c.text) + "</td>"; return "<td>" + esc(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
   }
   function metrics(ms) { return '<div class="metrics">' + ms.map(function (m) { return '<div class="metric ' + (m.tone || "") + '"><b>' + esc(m.value) + "</b><span>" + esc(m.label) + (m.detail ? " · " + esc(m.detail) : "") + "</span></div>"; }).join("") + "</div>"; }
   function bullets(items) { return '<ul class="bl">' + items.map(function (i) { return "<li>" + esc(i) + "</li>"; }).join("") + "</ul>"; }
@@ -125,7 +125,11 @@
   }
   function seq(label, vals, line, side, strong) {
     return '<div class="seq"><span class="lb' + (strong ? " s" : "") + '">' + esc(label) + "</span>" + vals.map(function (v, i) {
-      var last = i === vals.length - 1, known = v >= 0, h = known && line !== undefined && line !== null && side ? hit(v, side, line) : null;
+      var last = i === vals.length - 1, known = v >= 0, h = null;
+      if (known && line !== undefined && line !== null) {
+        if (side === "line") h = v > line ? true : v < line ? false : null;
+        else if (side) h = hit(v, side, line);
+      }
       return '<span class="v' + (h === null ? "" : h ? " h" : " m") + (last ? " l" : "") + '">' + (known ? v : "?") + "</span>";
     }).join("") + '<span class="an">alt → neu</span></div>';
   }
@@ -339,41 +343,81 @@
     });
     return items;
   }
+  function pcCls(v) { return v === null || v === undefined || !isFinite(v) ? "" : v >= 70 ? "g" : v >= 55 ? "g2" : v > 45 ? "y" : "r"; }
   function arrow(m) { return m.trend === null ? "" : m.trend >= m.tol ? "▲" : m.trend <= -m.tol ? "▼" : "■"; }
+  function arrowHtml(m) {
+    if (m.trend === null) return "";
+    var k = m.trend >= m.tol ? "up" : m.trend <= -m.tol ? "dn" : "st";
+    var a = k === "up" ? "steigt" : k === "dn" ? "fällt" : "stabil";
+    return ' <span class="garr ' + k + '" title="' + a + '" aria-label="' + a + '">' + (k === "up" ? "▲" : k === "dn" ? "▼" : "■") + "</span>";
+  }
+  function gLab(m) { return m.key === "ht" ? "HZ" : m.label.replace(/^Team /, ""); }
+  function gMain(m) {
+    var i, best = null, bd = 1e9;
+    for (i = 0; i < m.rows.length; i++) if (m.rows[i].main) return m.rows[i];
+    for (i = 0; i < m.rows.length; i++) if (m.rows[i].book) return m.rows[i];
+    if (m.mean !== null) for (i = 0; i < m.rows.length; i++) { var d = Math.abs(m.rows[i].l - m.mean); if (d < bd) { bd = d; best = m.rows[i]; } }
+    return best || m.rows[0] || null;
+  }
+  function gSide(kind, pct, k, n, q) {
+    var l8 = n ? '<span class="pc ' + pcCls(100 * k / n) + '">' + esc(" · " + k + "/" + n) + "</span>" : "";
+    var odd = q === null || q === undefined ? "" : '<span class="qo">' + esc(D(q, 2)) + "</span>";
+    return '<span class="gl-s gl-' + (kind === "Ü" ? "o" : "u") + '"><span class="pc ' + pcCls(pct) + '">' + esc(kind + " " + PC(pct)) + "</span>" + l8 + odd + "</span>";
+  }
+  function gLine(m, r, withName) {
+    var ov = S.gSide !== "under", un = S.gSide !== "over";
+    var h = '<div class="gline' + (r && r.main ? " main" : "") + '"><div class="gl-top">';
+    h += '<span class="gl-k">' + (withName ? esc(gLab(m)) + arrowHtml(m) : "") + "</span>";
+    h += '<span class="gl-l">' + esc(r ? (r.book ? "● " : "") + D(r.l, 1) : (m.mean !== null ? "Ø " + D(m.mean, 1) : "–")) + "</span></div>";
+    if (r && (ov || un)) {
+      h += '<div class="gl-sides">';
+      if (ov) h += gSide("Ü", r.ov, r.k8o, r.n8, r.qo);
+      if (un) h += gSide("U", r.un, r.k8u, r.n8, r.qu);
+      h += "</div>";
+    }
+    return h + "</div>";
+  }
+  function gMkOk(m) {
+    var team = m.key === "th" || m.key === "ta";
+    return S.gMk === "alle" || (S.gMk === "tt" ? team : m.key === S.gMk);
+  }
   function gDetail(e, g) {
-    var h = "", ms = S.gMk, sd = S.gSide;
+    var h = "";
     if (g.win.length) {
-      h += small("Ø Gesamt: " + g.win.map(function (w) { return w.lbl + " " + D(w.mf, 1) + " (n=" + w.n + ")"; }).join(" · "));
+      h += '<div class="gwin">' + esc("Ø Gesamt " + g.win.map(function (w) { return w.lbl + " " + D(w.mf, 1) + " (n=" + w.n + ")"; }).join(" · ")) + "</div>";
       var hw = g.win.filter(function (w) { return w.mh !== null; });
-      if (hw.length) h += small("Ø HZ: " + hw.map(function (w) { return w.lbl + " " + D(w.mh, 1); }).join(" · "));
+      if (hw.length) h += '<div class="gwin">' + esc("Ø HZ " + hw.map(function (w) { return w.lbl + " " + D(w.mh, 1); }).join(" · ")) + "</div>";
     } else h += small("Zu wenige Duelle für Paarungsfenster (Basis n=" + e.n + ").");
-    g.hints.forEach(function (w) { h += small(w, /^Gegentrend/.test(w) ? "y" : ""); });
+    g.hints.forEach(function (w) { h += small(w, /^Gegentrend/.test(w) ? "r" : ""); });
     g.mk.forEach(function (m) {
+      if (!gMkOk(m)) return;
       var team = m.key === "th" || m.key === "ta";
-      if (ms !== "alle" && !(ms === "tt" ? team : m.key === ms)) return;
+      var main = gMain(m);
       h += '<div class="gm">' + esc(m.label) + (m.mean !== null ? " · Basis Ø " + D(m.mean, 1) : "") + "</div>";
-      h += m.vals.length ? seq(team ? "Tore" : "Serie", m.vals, null, null, false) : small(team ? "Keine Team-Torreihe verfügbar." : "Noch keine Duelle dieser Paarung in den Daten.");
-      if (m.rows.length) {
-        var cols = ["Linie"], o = sd !== "under", u = sd !== "over";
-        if (o) cols.push("Über", "Quote"); if (u) cols.push("Unter", "Quote");
-        h += table(cols, m.rows.map(function (r) {
-          var row = [(r.book ? "● " : "") + D(r.l, 1) + (r.main ? " (Haupt)" : "")];
-          if (o) row.push(PC(r.ov) + (r.n8 ? " · " + r.k8o + "/" + r.n8 : ""), r.qo === null ? "–" : D(r.qo, 2));
-          if (u) row.push(PC(r.un) + (r.n8 ? " · " + r.k8u + "/" + r.n8 : ""), r.qu === null ? "–" : D(r.qu, 2));
-          return row; }));
-      } else if (team) h += small("Keine Team-Linien im Feed.");
+      h += m.vals.length ? seq(team ? "Tore" : "Serie", m.vals, main ? main.l : null, main ? "line" : null, false) : small(team ? "Keine Team-Torreihe verfügbar." : "Noch keine Duelle dieser Paarung in den Daten.");
+      if (m.rows.length) h += '<div class="glines">' + m.rows.map(function (r) { return gLine(m, r, false); }).join("") + "</div>";
+      else if (team) h += small("Keine Team-Linien im Feed.");
     });
-    return h + small("Über/Unter: Basis-Trefferquote der Paarung · Treffer in den letzten 8 Duellen; Quote = Buchmacher; ● = Linie beim Buchmacher.");
+    return h + '<div class="gleg">Trefferquote: ab 70 % fett grün, 55–69 % grün, 46–54 % gelb, bis 45 % rot (Über und Unter je für sich). ▲ Tore steigen, ▼ fallen, ■ stabil. Serie: über der Buchmacher-Hauptlinie grün, darunter rot. ● und Markierung = Linie beim Buchmacher.</div>';
+  }
+  function gHead(e) {
+    var now = Date.now(), live = e.t <= now;
+    var lv = e.lv ? (e.lv.s && e.lv.s.length >= 2 ? " · Stand " + e.lv.s[0] + ":" + e.lv.s[1] : "") + (e.lv.m ? " · " + e.lv.m : "") : "";
+    var when = live ? "seit " + Math.max(0, Math.round((now - e.t) / 60000)) + " Min." + lv : "in " + Math.round((e.t - now) / 60000) + " Min.";
+    return '<div class="meta">' + (live ? pill("live", "LIVE") + " " : "") + esc(hm(e.st) + " · " + when + " · " + SRC_NAME[e.src]) + '</div><div class="title">' + esc(e.h + " – " + e.a) + "</div>" + (e.comp ? '<div class="gcomp">' + esc(e.comp) + "</div>" : "");
   }
   function gCard(x) {
     var e = x.e, g = x.g, ft = g.mk[0], ht = g.mk[1], live = e.t <= Date.now();
-    var h = evHead(e, true);
-    h += small("Basis n=" + e.n + " · Ø Gesamt " + (ft.mean === null ? "–" : D(ft.mean, 1)) + " · Ø HZ " + (ht.mean === null ? "–" : D(ht.mean, 1)));
-    var tr = g.mk.filter(function (m) { return m.trend !== null; }).map(function (m) { return m.label.replace(/^Team /, "") + " " + arrow(m) + " " + D(m.m3, 1); });
-    if (tr.length) h += small("Trend letzte 3 (▲ steigt, ▼ fällt, ■ stabil): " + tr.join(" · "));
-    h += e.od ? small(bkTxt(e), "bk") + (live ? small("Läuft schon – Quoten können sich inzwischen geändert haben.", "y") : "") : small("Keine Quoten im Feed – nur Statistik, keine Buchmacher-Linien.", "y");
-    h += '<details class="mini" data-gid="' + esc(e.id) + '"' + (S.gOpen || GOPEN[e.id] ? " open" : "") + "><summary>Statistik &amp; Linien</summary>" + gDetail(e, g) + "</details>";
-    return card(h, e.od ? "" : "mute");
+    var h = gHead(e);
+    h += '<div class="gcore"><span>n=' + e.n + " · Ø " + (ft.mean === null ? "–" : D(ft.mean, 1)) + " / " + (ht.mean === null ? "–" : D(ht.mean, 1)) + "</span>";
+    [ft, ht].forEach(function (m) { if (m.trend !== null) h += "<span>" + esc((m.key === "ht" ? "HZ" : "FT") + " ") + arrowHtml(m) + " " + esc(D(m.m3, 1)) + "</span>"; });
+    h += "</div>";
+    var rows = g.mk.filter(function (m) { return gMkOk(m) && (gMain(m) || !(m.key === "th" || m.key === "ta")); });
+    if (rows.some(function (m) { return gMain(m); })) h += '<div class="glines">' + rows.map(function (m) { var r = gMain(m); return r ? gLine(m, r, true) : ""; }).join("") + "</div>";
+    g.hints.filter(function (w) { return /^Gegentrend/.test(w); }).forEach(function (w) { h += small(w, "r"); });
+    h += e.od ? (live ? small("Quoten evtl. veraltet.", "y") : "") : small("Keine Quoten im Feed.", "y");
+    h += '<details class="mini" data-gid="' + esc(e.id) + '"' + (S.gOpen || GOPEN[e.id] ? " open" : "") + "><summary>Weitere Linien &amp; Serien</summary>" + gDetail(e, g) + "</details>";
+    return card(h, "gcard" + (e.od ? "" : " mute"));
   }
   function spiele() {
     var now = Date.now(), q = S.gQ.trim().toLowerCase(), minN = parseInt(S.gMin, 10) || 0, skip = S.gHide && S.gTw !== "live";
@@ -409,7 +453,7 @@
       txt("Warnungen: Datenstand älter als " + SNAP_WARN_MIN + " Min. = gelb, älter als 60 Min. = rot; neuestes Ergebnis einer Liga älter als 2 Std. = rot (bei esportsbattle läuft sonst fast immer ein Turnier; bei Valkyrie/Valhalla kann es nachts Pausen geben)."));
     var c = DATA.chk;
     if (c) h += sec("Vollständigkeit (Spielplan-Abgleich)", "", txt("Spielplan im Wettfeed: " + c.alt + " Spiele, alle als Karte: " + c.cards + (c.noOdds ? " (davon " + c.noOdds + " noch ohne Quoten)" : "") + ". Offizieller Spielplan (drafted.gg, Valkyrie/Valhalla) im Fenster: " + c.off + ", davon im Wettfeed " + c.offIn + ", ohne Wettfeed " + c.noq + " (stehen unter „Weitere Spiele“). " + (c.volta ? c.volta + " Volta-Spiele bewusst ausgenommen. " : "") + "Ergebnis: " + (c.ok ? "vollständig." : "Lücke gefunden.")) + ((c.msgs || []).length ? bullets(c.msgs) : ""));
-    h += sec("Reiter „Spiele“", "", bullets(["Alle kommenden und laufenden Spiele mit Statistik, ganz ohne Tipps und Empfehlungen: Basis der Paarung (n, Ø Tore, Über/Unter-Quote je Linie in %), letzte 8 Duelle, Torreihen der letzten 10 Spiele (alt → neu), Trendhinweise (auch Gegentrend), Team-Werte und die Linien des Buchmachers (● = beim Buchmacher, mit Über/Unter-Quoten).", "Spiele laut Spielplan ohne Wettquote stehen ebenfalls drin (Hinweis „Keine Quoten im Feed“).", "Filter: Zeitfenster, Liga, Live ausblenden, Suche, Sortierung (Startzeit, Duell-Anzahl, stärkster Trend), Mindest-n, Markt, Über/Unter. Sie wirken nur in diesem Reiter und werden auf dem Gerät gespeichert; die Regeln unter „Nächste“ bleiben unberührt."]));
+    h += sec("Reiter „Spiele“", "", bullets(["Alle kommenden und laufenden Spiele mit Statistik, ganz ohne Tipps und Empfehlungen. Oben die Paarung, darunter n und Ø sowie je Markt eine Zeile mit Hauptlinie, Basis-%, letzten 8 und Buchmacher-Quote. Farbe der Trefferquote: ab 70 % fett grün, 55–69 % grün, 46–54 % gelb, bis 45 % rot (Über und Unter je für sich). ▲ Tore steigen (grün), ▼ fallen (rot), ■ stabil. Gegentrend orange/rot. In der Torreihe: über der Buchmacher-Hauptlinie grün, darunter rot. Weitere Linien und die kompletten Serien sind zugeklappt.", "Spiele laut Spielplan ohne Wettquote stehen ebenfalls drin (Hinweis „Keine Quoten im Feed“).", "Filter: Zeitfenster, Liga, Live ausblenden, Suche, Sortierung (Startzeit, Duell-Anzahl, stärkster Trend), Mindest-n, Markt, Über/Unter. Sie wirken nur in diesem Reiter und werden auf dem Gerät gespeichert; die Regeln unter „Nächste“ bleiben unberührt."]));
     h += sec("Hinweise zur Liste „Nächste“", "", bullets(["Alle Zeiten MEZ (Europe/Berlin).", "Zeitfenster oben: „Live“ = nur laufende Spiele, „Jetzt gleich“ = laufende und Start in bis zu 15 Min., „Demnächst“ = laufende und Start in bis zu 60 Min. (Standard), „Nächste 4 Std.“ = laufende und alle Spiele der nächsten 4 Stunden, „Alle“ = jedes Spiel im verfügbaren Spielplan (laufende inklusive, ohne Zeitfenster-Grenze). Laufende Spiele sind mit LIVE markiert und verschwinden nach dem Ende (Ergebnis in den Daten oder Spielzeit + 6 Min.) Mit dem Schalter „Live-Spiele ausblenden“ (neben der Zeitauswahl, Standard aus) verschwinden laufende Spiele aus Liste und Zählern; im Fenster „Live“ bleibt der Schalter ohne Wirkung, damit die Liste nicht leer ist.", "Laufende Spiele behalten die Empfehlung von vor dem Spiel; die Quoten können sich inzwischen geändert haben. Gibt es keinen Quoten-Feed mehr, kommt die Empfehlung nur aus der Statistik („keine Quote“), die Quote musst du selbst prüfen.", "Mit den Reglern unter „Regeln“ lassen sich die Schwellen ändern (Standard = Chat-Regeln, auf dem Gerät gespeichert).", "Spiele ohne passenden Tipp und Spiele laut Spielplan ohne Quoten: unter „Filter“ → „Spiele ohne Tipp zeigen“.", "Je Tipp ist die passende Torreihe (FT oder HZ) sichtbar, die andere lässt sich aufklappen. Der umrandete Wert ist das zuletzt beendete Spiel."]));
     h += sec("Standardregeln (wie im Chat)", "", bullets([
       "Nur Gesamt- (FT) und Halbzeit-Märkte (HZ), Über und Unter. Team-Tipps nur bei Basis ab 70 % und mindestens 7 von 8.",
