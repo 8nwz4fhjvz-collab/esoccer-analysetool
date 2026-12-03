@@ -121,3 +121,4 @@ details.mini[open] summary{margin-bottom:6px}
 .rng input[type=range]{width:100%;margin:6px 0 0;accent-color:var(--acc);height:28px}
 .btn.rst{align-self:flex-start;background:var(--card2);color:var(--tx)}
 .btn.rst:disabled{opacity:.4;cursor:default}
+.tgl.quick{flex-direction:row;flex-wrap:wrap;align-items:center;padding:2px 4px 6px}

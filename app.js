@@ -10,7 +10,7 @@
   var SNAP_WARN_MIN = 20, LEAGUE_WARN_MIN = 120, RELOAD_MS = 120000;
   var DEF = { area: "heute", lg: "alle", ou: "alle", onlyGreen: false, showOm: false, showSel: false, showNo: false,
     rLg: "valhalla", rMk: "ht:1", rSide: "over", rSort: "base", rMinN: "15", rQ: "", rToday: false, rN: "40",
-    qLg: "valhalla", qA: "", qB: "", qS: "", bG: "Liga", openTage: false, showNoq: false, openStatus: false, openFilter: false, openLast: false, tw: "next", openRules: false };
+    qLg: "valhalla", qA: "", qB: "", qS: "", bG: "Liga", openTage: false, showNoq: false, openStatus: false, openFilter: false, openLast: false, tw: "next", openRules: false, hideLive: false };
   var S = {};
   try { S = JSON.parse(localStorage.getItem("esoccer-ui") || "{}") || {}; } catch (e) { S = {}; }
   Object.keys(DEF).forEach(function (k) { if (!(k in S) || typeof S[k] !== typeof DEF[k]) S[k] = DEF[k]; });
@@ -209,7 +209,8 @@
   function heute() {
     var now = Date.now(), twl = TW_LBL[S.tw];
     var nLive = DATA.events.filter(isLive).length;
-    var vis = DATA.events.filter(function (e) { return now < e.e && ESE.timeFits(S.tw, e.t, e.e, now) && (S.lg === "alle" || e.src === S.lg); });
+    var skipLive = S.hideLive && S.tw !== "live";
+    var vis = DATA.events.filter(function (e) { return now < e.e && ESE.timeFits(S.tw, e.t, e.e, now) && (S.lg === "alle" || e.src === S.lg) && !(skipLive && isLive(e)); });
     function ouFit(s) { return S.ou === "alle" || s === S.ou; }
     function tipFit(c) { return ouFit(c.s) && (!S.onlyGreen || c.amp === "g"); }
     var rows = vis.map(function (e) { var o = calc(e); return { e: e, o: o, tips: o.tips.filter(tipFit) }; });
@@ -225,9 +226,11 @@
     var h = '<section class="sec tight">' + seg("tw", [["live", "Live" + (nLive ? " " + nLive : "")], ["soon", "Jetzt gleich"], ["next", "Demnächst"], ["h4", "Nächste 4 Std."], ["all", "Alle"]], S.tw) +
       seg("lg", [["alle", "Alle"], ["esportsbattle", "esportsbattle"], ["valkyrie", "Valkyrie"], ["valhalla", "Valhalla"]], S.lg) +
       seg("ou", [["alle", "Über + Unter"], ["over", "Nur Über"], ["under", "Nur Unter"]], S.ou) +
+      '<div class="tgl quick">' + tog("hideLive", "Live-Spiele ausblenden") + "</div>" +
       '<details data-det="openFilter"' + (S.openFilter ? " open" : "") + "><summary>Filter" + (nFilt ? " (" + nFilt + " aktiv)" : "") + '</summary><div class="tgl">' +
       tog("onlyGreen", "Nur starke Tipps (grün)") + tog("showNo", "Spiele ohne Tipp zeigen") + tog("showOm", "Weggelassene Linien mit Grund") + tog("showSel", "Meine Auswahl anzeigen") + "</div></details>" + rulesPanel() + "</section>";
     h += '<div class="ovl">' + esc(all.length + " " + (all.length === 1 ? sideWort : sideWort + "s") + " · " + nTipGames + " Spiele" + (nTipLive ? " (" + nTipLive + " live)" : "")) + pill("g", String(nG)) + pill("y", String(nY)) + pill("r", String(nR)) + "</div>";
+    if (S.hideLive && S.tw === "live") h += small("Im Fenster „Live“ bleiben laufende Spiele sichtbar. In den anderen Fenstern blendet der Schalter sie aus.");
     if (rulesChanged()) h += '<div class="stWarn warn">' + esc("Eigene Regeln aktiv – die Tipps weichen von den Chat-Regeln ab (zurücksetzen unter „Regeln“).") + "</div>";
     if (weak || lrWeak) h += '<div class="stWarn warn">' + esc("Die letzten Runden liefen schwach – Vorsicht oder Pause.") + "</div>";
     if (!withTips.length) h += small(S.tw === "live" && !nLive ? "Gerade läuft laut Spielplan kein Spiel." : "Gerade kein Spiel im Zeitfenster „" + twl + "“ mit einem " + sideWort + ", der die Regeln erfüllt" + (S.onlyGreen ? " (nur grün)" : "") + ".");
@@ -247,7 +250,7 @@
       }).join("") + "</div>");
     }
     if (S.showSel) {
-      var pool = DATA.events.filter(function (e) { return now < e.e && ESE.timeFits(S.tw, e.t, e.e, now); }).map(function (e) { return { id: e.id, tips: calc(e).tips, e: e }; });
+      var pool = DATA.events.filter(function (e) { return now < e.e && ESE.timeFits(S.tw, e.t, e.e, now) && !(skipLive && isLive(e)); }).map(function (e) { return { id: e.id, tips: calc(e).tips, e: e }; });
       var selAll = ESE.pickSel(pool).map(function (x) { return { e: pool.filter(function (p) { return p.id === x.id; })[0].e, c: x.c }; });
       var sel = selAll.filter(function (x) { return ouFit(x.c.s); });
       h += sec("Meine Auswahl", "", (sel.length ? bullets(sel.map(function (x) { return hm(x.e.st) + (x.e.t <= now ? " (live)" : "") + " " + SRC_NAME[x.e.src] + ", " + x.e.h + " – " + x.e.a + ": " + (x.c.k === "tt" ? "Team " + x.c.tp + " " : KIND[x.c.k] + " ") + selDe(x.c.sel) + (x.c.o === null ? " ohne Quote" : " @" + D(x.c.o, 2)) + " (" + x.c.k8 + "/" + x.c.rn + ", Basis " + PC(x.c.bp) + ")"; }))
@@ -353,7 +356,7 @@
       txt("Warnungen: Datenstand älter als " + SNAP_WARN_MIN + " Min. = gelb, älter als 60 Min. = rot; neuestes Ergebnis einer Liga älter als 2 Std. = rot (bei esportsbattle läuft sonst fast immer ein Turnier; bei Valkyrie/Valhalla kann es nachts Pausen geben)."));
     var c = DATA.chk;
     if (c) h += sec("Vollständigkeit (Spielplan-Abgleich)", "", txt("Spielplan im Wettfeed: " + c.alt + " Spiele, alle als Karte: " + c.cards + (c.noOdds ? " (davon " + c.noOdds + " noch ohne Quoten)" : "") + ". Offizieller Spielplan (drafted.gg, Valkyrie/Valhalla) im Fenster: " + c.off + ", davon im Wettfeed " + c.offIn + ", ohne Wettfeed " + c.noq + " (stehen unter „Weitere Spiele“). " + (c.volta ? c.volta + " Volta-Spiele bewusst ausgenommen. " : "") + "Ergebnis: " + (c.ok ? "vollständig." : "Lücke gefunden.")) + ((c.msgs || []).length ? bullets(c.msgs) : ""));
-    h += sec("Hinweise zur Liste „Nächste“", "", bullets(["Alle Zeiten MEZ (Europe/Berlin).", "Zeitfenster oben: „Live“ = nur laufende Spiele, „Jetzt gleich“ = laufende und Start in bis zu 15 Min., „Demnächst“ = laufende und Start in bis zu 60 Min. (Standard), „Nächste 4 Std.“ = laufende und alle Spiele der nächsten 4 Stunden, „Alle“ = jedes Spiel im verfügbaren Spielplan (laufende inklusive, ohne Zeitfenster-Grenze). Laufende Spiele sind mit LIVE markiert und verschwinden nach dem Ende (Ergebnis in den Daten oder Spielzeit + 6 Min.).", "Laufende Spiele behalten die Empfehlung von vor dem Spiel; die Quoten können sich inzwischen geändert haben. Gibt es keinen Quoten-Feed mehr, kommt die Empfehlung nur aus der Statistik („keine Quote“), die Quote musst du selbst prüfen.", "Mit den Reglern unter „Regeln“ lassen sich die Schwellen ändern (Standard = Chat-Regeln, auf dem Gerät gespeichert).", "Spiele ohne passenden Tipp und Spiele laut Spielplan ohne Quoten: unter „Filter“ → „Spiele ohne Tipp zeigen“.", "Je Tipp ist die passende Torreihe (FT oder HZ) sichtbar, die andere lässt sich aufklappen. Der umrandete Wert ist das zuletzt beendete Spiel."]));
+    h += sec("Hinweise zur Liste „Nächste“", "", bullets(["Alle Zeiten MEZ (Europe/Berlin).", "Zeitfenster oben: „Live“ = nur laufende Spiele, „Jetzt gleich“ = laufende und Start in bis zu 15 Min., „Demnächst“ = laufende und Start in bis zu 60 Min. (Standard), „Nächste 4 Std.“ = laufende und alle Spiele der nächsten 4 Stunden, „Alle“ = jedes Spiel im verfügbaren Spielplan (laufende inklusive, ohne Zeitfenster-Grenze). Laufende Spiele sind mit LIVE markiert und verschwinden nach dem Ende (Ergebnis in den Daten oder Spielzeit + 6 Min.) Mit dem Schalter „Live-Spiele ausblenden“ (neben der Zeitauswahl, Standard aus) verschwinden laufende Spiele aus Liste und Zählern; im Fenster „Live“ bleibt der Schalter ohne Wirkung, damit die Liste nicht leer ist.", "Laufende Spiele behalten die Empfehlung von vor dem Spiel; die Quoten können sich inzwischen geändert haben. Gibt es keinen Quoten-Feed mehr, kommt die Empfehlung nur aus der Statistik („keine Quote“), die Quote musst du selbst prüfen.", "Mit den Reglern unter „Regeln“ lassen sich die Schwellen ändern (Standard = Chat-Regeln, auf dem Gerät gespeichert).", "Spiele ohne passenden Tipp und Spiele laut Spielplan ohne Quoten: unter „Filter“ → „Spiele ohne Tipp zeigen“.", "Je Tipp ist die passende Torreihe (FT oder HZ) sichtbar, die andere lässt sich aufklappen. Der umrandete Wert ist das zuletzt beendete Spiel."]));
     h += sec("Standardregeln (wie im Chat)", "", bullets([
       "Nur Gesamt- (FT) und Halbzeit-Märkte (HZ), Über und Unter. Team-Tipps nur bei Basis ab 70 % und mindestens 7 von 8.",
       "Filter: mindestens 6 Duelle in den letzten 8, Basis ab 60 %, letzte 8 ab 62,5 % (5 von 8), Quote ab 1,40.",
